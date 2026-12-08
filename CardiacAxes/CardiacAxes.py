@@ -18,7 +18,7 @@ class CardiacAxes(ScriptedLoadableModule):
     self.parent.helpText = """
     Retrospective cardiac plane planning on isotropic cardiac CT, from anatomical landmarks.<br>
     <b>Standard planes</b>: 4-chamber, 2-chamber, 3-chamber and short axis.<br>
-    <b>Advanced planes</b>: LVOT, aortic annulus (three cusp nadirs), RVOT and pulmonary valve en face.<br>
+    <b>Advanced planes</b>: LVOT, aortic annulus (three cusp nadirs), RVOT, pulmonary valve en face and RV inflow-outflow.<br>
     Landmarks are placed with a guided procedure (one at a time, the slice views jump to where the next
     landmark is expected) or detected from a chamber segmentation (TotalSegmentator heartchambers_highres)
     and then reviewed. Plane definitions follow AHA (2002), SCMR (2020) and SCCT TAVI (2019) conventions.
@@ -97,8 +97,8 @@ class CardiacAxesWidget(ScriptedLoadableModuleWidget):
 
     self.viewGroupSelector = qt.QComboBox()
     self.viewGroupSelector.addItem("Standard: 4CH, 2CH, 3CH, short axis", "standard")
-    self.viewGroupSelector.addItem("Advanced: LVOT, aortic annulus, RVOT, pulmonary valve", "advanced")
-    self.viewGroupSelector.setToolTip("Each group has its own landmarks and its own 2x2 view layout")
+    self.viewGroupSelector.addItem("Advanced: LVOT, aortic annulus, RVOT, pulmonary valve, RV in-outflow", "advanced")
+    self.viewGroupSelector.setToolTip("Each group has its own landmarks and its own view layout")
     planesLayout.addRow("Plane group: ", self.viewGroupSelector)
 
     # Guided procedure
@@ -445,21 +445,22 @@ class CardiacAxesLogic(ScriptedLoadableModuleLogic):
   Cardiac planes from landmarks (RAS coordinates).
     Standard: 4CH (apex, mitral valve, RV acute margin or tricuspid valve), 2CH (perpendicular to the septum),
               3CH (apex, mitral valve, aortic valve), short axis (perpendicular to the long axis).
-    Advanced: LVOT (apex, aortic valve, ascending aorta; orthogonal to 3CH as fallback), aortic annulus
-              (the three cusp nadirs), RVOT (pulmonary valve, main PA, tricuspid valve), pulmonary valve
-              en face (perpendicular to the valve-to-main-PA axis).
+    Advanced: LVOT (orthogonal to 3CH through the aortic valve, along the ascending aorta or apex-AV), aortic annulus
+              (the three cusp nadirs), RVOT (sagittal oblique along pulmonary valve -> main PA), pulmonary valve
+              en face (perpendicular to the valve-to-main-PA axis), RV inflow-outflow (tricuspid valve, pulmonary
+              valve, apex).
   Landmarks can also be detected from a chamber segmentation (TotalSegmentator heartchambers_highres).
   """
 
   VIEW_GROUPS = {"standard": ["CardiacCT4C", "CardiacCT2C", "CardiacCT3C", "CardiacCTSA"],
-                 "advanced": ["CardiacCTLVOT", "CardiacCTAnnulus", "CardiacCTRVOT", "CardiacCTPV"]}
+                 "advanced": ["CardiacCTLVOT", "CardiacCTAnnulus", "CardiacCTRVOT", "CardiacCTPV", "CardiacCTRVIO"]}
   VIEW_NAMES = VIEW_GROUPS["standard"] + VIEW_GROUPS["advanced"]
   VIEW_LABELS = {"CardiacCT4C": "4CH", "CardiacCT2C": "2CH", "CardiacCT3C": "3CH", "CardiacCTSA": "SA",
                  "CardiacCTLVOT": "LVOT", "CardiacCTAnnulus": "Aortic annulus", "CardiacCTRVOT": "RVOT",
-                 "CardiacCTPV": "Pulmonary valve"}
+                 "CardiacCTPV": "Pulmonary valve", "CardiacCTRVIO": "RV in-outflow"}
   VIEW_COLORS = {"CardiacCT4C": "#E8A33D", "CardiacCT2C": "#4FA3E0", "CardiacCT3C": "#6CC070", "CardiacCTSA": "#C77DD6",
                  "CardiacCTLVOT": "#E06666", "CardiacCTAnnulus": "#D98AB3", "CardiacCTRVOT": "#5FC9C0",
-                 "CardiacCTPV": "#F2D45C"}
+                 "CardiacCTPV": "#F2D45C", "CardiacCTRVIO": "#7FA7F0"}
   LAYOUT_IDS = {"standard": 50101, "advanced": 50102}
 
   LANDMARK_LABELS = {
@@ -763,7 +764,10 @@ class CardiacAxesLogic(ScriptedLoadableModuleLogic):
   def guideSequence(self, group, positions):
     """Landmarks asked by the guided procedure. The advanced group first asks for the standard landmarks it needs."""
     prerequisites = [] if group == "standard" else [k for k in ("apex", "mv", "av") if k not in positions]
-    return prerequisites + list(self.LANDMARK_GROUPS[group])
+    sequence = prerequisites + list(self.LANDMARK_GROUPS[group])
+    if group == "advanced" and "tv" not in positions:
+        sequence.insert(sequence.index("pv"), "tv")   # needed by the RV inflow-outflow view
+    return sequence
 
   def guideTarget(self, key, positions):
     """Where to center the slice views for a landmark: the existing point, else an anatomical estimate, else None"""
@@ -865,12 +869,20 @@ class CardiacAxesLogic(ScriptedLoadableModuleLogic):
     views["CardiacCTSA"] = (X, self._normalize(np.cross(L, X)), center)
 
     # Advanced planes, always MR console style
-    if lm.get("av") is not None:
-        thirdPoint = lm.get("aao")
-        if thirdPoint is None:
-            thirdPoint = lm["av"] + 50.0 * n3   # in the plane orthogonal to 3CH through apex and aortic valve
-            lm["viewWarnings"].append("ascending aorta not available: LVOT orthogonal to 3CH.")
-        self._addPlaneView(views, lm, "CardiacCTLVOT", lm["apex"], lm["av"], thirdPoint)
+    if n3 is not None:
+        # LVOT always orthogonal to 3CH (the aorta lies close to the 3CH plane, so apex-AV-aorta would almost
+        # coincide with it): it contains the outflow axis seen in 3CH, AV -> ascending aorta, else apex -> AV.
+        axis = lm["av"] - lm["apex"]
+        if lm.get("aao") is not None:
+            aorta = lm["aao"] - lm["av"]
+            aorta = aorta - np.dot(aorta, n3) * n3
+            if np.linalg.norm(aorta) > 5.0:
+                axis = aorta
+            else:
+                lm["viewWarnings"].append("ascending aorta lies across the 3CH plane: LVOT along apex-aortic valve.")
+        else:
+            lm["viewWarnings"].append("ascending aorta not available: LVOT along apex-aortic valve.")
+        views["CardiacCTLVOT"] = self._scannerStyleAxes(self._normalize(np.cross(axis, n3))) + (lm["av"],)
 
     nadirs = [lm.get(k) for k in ("rcc", "lcc", "ncc")]
     placed = sum(p is not None for p in nadirs)
@@ -880,10 +892,19 @@ class CardiacAxesLogic(ScriptedLoadableModuleLogic):
         lm["viewWarnings"].append(f"aortic annulus: {placed}/3 cusp nadirs placed, all three are needed.")
 
     if lm.get("pv") is not None:
-        others = [lm[k] for k in ("mpa", "tv", "rva", "apex") if lm.get(k) is not None][:2]
-        self._addPlaneView(views, lm, "CardiacCTRVOT", lm["pv"], *others)
         if lm.get("mpa") is not None and np.linalg.norm(lm["mpa"] - lm["pv"]) > 5.0:
-            views["CardiacCTPV"] = self._scannerStyleAxes(self._normalize(lm["mpa"] - lm["pv"])) + (lm["pv"],)
+            d = self._normalize(lm["mpa"] - lm["pv"])
+            # Sagittal-oblique RVOT as planned on the MR console: contains the PV -> main PA axis and is as close
+            # to sagittal as possible. A third landmark (apex, TV) lies far left/right and tilts it towards axial.
+            views["CardiacCTRVOT"] = self._scannerStyleAxes(self._perpendicularTo(np.array([1.0, 0.0, 0.0]), d)) \
+                + (lm["pv"],)
+            views["CardiacCTPV"] = self._scannerStyleAxes(d) + (lm["pv"],)
+        else:
+            others = [lm[k] for k in ("apex", "rva") if lm.get(k) is not None][:2]
+            self._addPlaneView(views, lm, "CardiacCTRVOT", lm["pv"], *others)
+        if lm.get("tv") is not None:
+            # RV inflow-outflow ("RV 3-chamber"): tricuspid valve, pulmonary valve, apex (next to the RV apex)
+            self._addPlaneView(views, lm, "CardiacCTRVIO", lm["tv"], lm["pv"], lm["apex"])
     return views
 
   # ------------------------------------------------------------------ display
@@ -898,7 +919,7 @@ class CardiacAxesLogic(ScriptedLoadableModuleLogic):
     n = self.VIEW_GROUPS[group]
     layoutXml = ('<layout type="vertical">'
                  + "".join('<item><layout type="horizontal">' + "".join(viewXml(v) for v in row) + '</layout></item>'
-                           for row in (n[:2], n[2:]))
+                           for row in (n[:(len(n) + 1) // 2], n[(len(n) + 1) // 2:]))
                  + '</layout>')
     layoutNode = slicer.app.layoutManager().layoutLogic().GetLayoutNode()
     layoutId = self.LAYOUT_IDS[group]
@@ -919,7 +940,7 @@ class CardiacAxesLogic(ScriptedLoadableModuleLogic):
     return volumes[0].GetID() if volumes else None
 
   def showViews(self, views, lm, slabThickness=0.0, backgroundVolumeId=None, group="standard"):
-    """Switches to the group's 2x2 layout and orients each view on its plane"""
+    """Switches to the group's grid layout and orients each view on its plane"""
     backgroundVolumeId = backgroundVolumeId or self._currentBackgroundVolumeId()
     layoutNode = self._registerLayout(group)
     layoutNode.SetViewArrangement(self.LAYOUT_IDS[group])
@@ -932,9 +953,9 @@ class CardiacAxesLogic(ScriptedLoadableModuleLogic):
         if not sliceWidget:
             continue
         sliceNode = sliceWidget.mrmlSliceNode()
-        if backgroundVolumeId:
-            sliceWidget.mrmlSliceCompositeNode().SetBackgroundVolumeID(backgroundVolumeId)
-        sliceWidget.setVisible(name in views)
+        # Fixed grid: a plane not available yet stays as an empty (black) view instead of disappearing
+        sliceWidget.setVisible(True)
+        sliceWidget.mrmlSliceCompositeNode().SetBackgroundVolumeID(backgroundVolumeId if name in views else None)
         if name not in views:
             continue
 
@@ -1001,10 +1022,16 @@ class CardiacAxesTest(ScriptedLoadableModuleTest):
     assert set(v) == set(self.logic.VIEW_NAMES), sorted(v)
     assert self._onPlane(v["CardiacCT4C"], (self.MV, self.APEX, self.RVA))
     assert self._onPlane(v["CardiacCT3C"], (self.MV, self.APEX, self.AV))
-    assert self._onPlane(v["CardiacCTLVOT"], (self.APEX, self.AV, self.AAO))
+    assert self._onPlane(v["CardiacCTLVOT"], (self.AV,))
+    n3, nl = np.cross(*v["CardiacCT3C"][:2]), np.cross(*v["CardiacCTLVOT"][:2])
+    assert abs(np.dot(n3, nl)) < 1e-6                     # LVOT orthogonal to 3CH
+    aorta = self.AAO - self.AV - np.dot(self.AAO - self.AV, n3) * n3
+    assert abs(np.dot(aorta, nl)) < 1e-6                  # ... containing the aortic axis projected on 3CH
     assert self._onPlane(v["CardiacCTAnnulus"], (self.RCC, self.LCC, self.NCC))
     assert np.allclose(v["CardiacCTAnnulus"][2], (self.RCC + self.LCC + self.NCC) / 3)
-    assert self._onPlane(v["CardiacCTRVOT"], (self.PV, self.MPA, self.TV))
+    assert self._onPlane(v["CardiacCTRVOT"], (self.PV, self.MPA))
+    assert abs(np.cross(*v["CardiacCTRVOT"][:2])[0]) > 0.9   # sagittal oblique
+    assert self._onPlane(v["CardiacCTRVIO"], (self.TV, self.PV, self.APEX))
     X, Y, c = v["CardiacCTPV"]
     axis = (self.MPA - self.PV) / np.linalg.norm(self.MPA - self.PV)
     assert np.allclose(c, self.PV) and abs(abs(np.dot(np.cross(X, Y), axis)) - 1) < 1e-9
@@ -1014,12 +1041,12 @@ class CardiacAxesTest(ScriptedLoadableModuleTest):
   def test_Fallbacks(self):
     lm = self.logic.landmarksFromPoints(self.MV, self.APEX, tv=self.TV, av=self.AV, rcc=self.RCC, lcc=self.LCC)
     v = self.logic.computeViews(lm)
-    assert "CardiacCTRVOT" not in v and "CardiacCTAnnulus" not in v and "CardiacCTPV" not in v
+    assert not {"CardiacCTRVOT", "CardiacCTAnnulus", "CardiacCTPV", "CardiacCTRVIO"} & set(v)
     n3, nl = np.cross(*v["CardiacCT3C"][:2]), np.cross(*v["CardiacCTLVOT"][:2])
     assert abs(np.dot(n3, nl)) < 1e-6                     # LVOT orthogonal to 3CH without ascending aorta
     assert any("2/3" in w for w in lm["viewWarnings"])
     lm = self.logic.landmarksFromPoints(self.MV, self.APEX, pv=self.PV, mpa=2 * self.PV)
-    assert "CardiacCTRVOT" in self.logic.computeViews(lm)  # RVOT falls back to the apex as third point
+    assert "CardiacCTRVOT" in self.logic.computeViews(lm)  # RVOT from the PV -> main PA axis alone
     try:
         self.logic.landmarksFromPoints(self.MV, self.MV + 5)
         assert False, "apex too close to the mitral valve must be rejected"
@@ -1029,7 +1056,9 @@ class CardiacAxesTest(ScriptedLoadableModuleTest):
   def test_Guide(self):
     assert sorted(sum(self.logic.LANDMARK_GROUPS.values(), [])) == sorted(self.logic.LANDMARK_LABELS)
     assert self.logic.guideSequence("advanced", {})[:3] == ["apex", "mv", "av"]
-    assert self.logic.guideSequence("advanced", {"apex": self.APEX, "mv": self.MV, "av": self.AV})[0] == "aao"
+    seq = self.logic.guideSequence("advanced", {"apex": self.APEX, "mv": self.MV, "av": self.AV})
+    assert seq[0] == "aao" and seq.index("tv") == seq.index("pv") - 1
+    assert "tv" not in self.logic.guideSequence("advanced", {"tv": self.TV})[3:]
     positions = {"apex": self.APEX, "mv": self.MV}
     assert np.allclose(self.logic.guideTarget("rva", positions), 0.5 * (self.APEX + self.MV))
     assert np.allclose(self.logic.guideTarget("rcc", positions), self.MV)

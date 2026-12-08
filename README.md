@@ -11,7 +11,7 @@ MR plans the heart *before* acquiring it. CT acquires it once, with an **isotrop
 Semi-automatic pipeline, in two steps:
 
 1. **Landmarks.** One at a time, with a guided procedure: the slice views jump to where the next landmark is expected and the provisional planes update at every point. Or detected from a TotalSegmentator segmentation (`heartchambers_highres`) and then reviewed in the same procedure.
-2. **Planes.** All the views of the group show up together, in a dedicated 2×2 layout.
+2. **Planes.** All the views of the group show up together, in a dedicated grid layout (2×2 standard, 3+2 advanced).
 
 Two groups of planes, each with its own layout.
 
@@ -28,14 +28,15 @@ Landmarks: ● LV apex, ● mitral valve centre (required), tricuspid centre, RV
 
 ## Advanced planes
 
-Landmarks: ascending aorta, the 3 aortic cusp nadirs (right, left, non-coronary), pulmonary valve centre, pulmonary trunk.
+Landmarks: ascending aorta, the 3 aortic cusp nadirs (right, left, non-coronary), pulmonary valve centre, pulmonary trunk; tricuspid centre for the RV inflow-outflow.
 
 | Plane | Geometric rule |
 |---|---|
-| LVOT coronal | Through apex, aortic valve and ascending aorta (without aorta: orthogonal to the 3-chamber) |
+| LVOT coronal | Orthogonal to the 3-chamber through the aortic valve, along the ascending aorta (without aorta: along apex–aortic valve) |
 | Aortic annulus | Through the 3 nadirs, centred on their barycentre (SCCT, TAVI) |
-| RVOT | Through pulmonary valve, pulmonary trunk and tricuspid |
+| RVOT | Sagittal oblique containing the pulmonary valve -> pulmonary trunk axis (without trunk: pulmonary valve, apex, RV acute margin) |
 | Pulmonary valve en face | Through the valve centre, perpendicular to the valve–trunk axis |
+| RV inflow-outflow | Through tricuspid centre, pulmonary valve centre and apex (RV "3-chamber") |
 
 The angles between planes are reported: useful for inter-operator variability.
 
