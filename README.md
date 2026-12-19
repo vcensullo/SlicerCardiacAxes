@@ -2,7 +2,8 @@
 
 Retrospective cardiac plane planning on isotropic cardiac CT, from anatomical landmarks.
 
-MR plans the heart *before* acquiring it. CT acquires it once, with an **isotropic voxel**, and plans it *afterwards*, as many times as needed, from **reproducible landmarks**. Same definitions as echo and MR (AHA, ASE, SCMR), views oriented like the MR console.
+MR plans the heart *before* acquiring it. 
+CT acquires it once, with an **(near)isotropic voxel** and plans it *afterwards*, as many times as needed, from **reproducible landmarks**. Same definitions as US and MR (AHA, ASE, SCMR), views oriented like the MR console.
 
 > **Research use only. Not a medical device.**
 
@@ -17,11 +18,11 @@ Two groups of planes, each with its own layout.
 
 ## Standard planes
 
-Landmarks: ● LV apex, ● mitral valve centre (required), tricuspid centre, RV acute margin, aortic valve centre.
+Landmarks: ● LV apex, ● mitral valve centre (required to lock the vertical long axis), tricuspid centre, RV acute margin, aortic valve centre.
 
 | Plane | Geometric rule |
 |---|---|
-| 2-chamber | Contains apex–mitral, perpendicular to the septal direction |
+| 2-chamber | Contains apex–mitral, perpendicular to the septum |
 | 4-chamber | Contains apex–mitral + RV acute margin (fallback: tricuspid) |
 | 3-chamber | Contains apex–mitral + aortic valve centre |
 | Short axis | Perpendicular to apex–mitral, septum on the left. Adjustable slab to mimic the 6–8 mm MR slice |
@@ -35,7 +36,7 @@ Landmarks: ascending aorta, the 3 aortic cusp nadirs (right, left, non-coronary)
 | LVOT coronal | Orthogonal to the 3-chamber through the aortic valve, along the ascending aorta (without aorta: along apex–aortic valve) |
 | Aortic annulus | Through the 3 nadirs, centred on their barycentre (SCCT, TAVI) |
 | RVOT | Sagittal oblique containing the pulmonary valve -> pulmonary trunk axis (without trunk: pulmonary valve, apex, RV acute margin) |
-| Pulmonary valve en face | Through the valve centre, perpendicular to the valve–trunk axis |
+| Pulmonary valve paraxial | Through the valve centre, perpendicular to the valve–trunk axis |
 | RV inflow-outflow | Through tricuspid centre, pulmonary valve centre and apex (RV "3-chamber") |
 
 The angles between planes are reported: useful for inter-operator variability.
@@ -71,9 +72,9 @@ If you use Cardiac Axes, please also cite 3D Slicer (Fedorov A et al. *Magn Reso
 
 ## Author
 
-**Vittorio Censullo**, B.Sc · AITeRTC
+**Vittorio Censullo** (B.Sc, PgD.) · CdC Montevergine spa - Scientific Committee AITeRTC ETS
 
-Main contributors: C. Zebele, MD, G. Spidalieri, MD
+Main contributors: AITeRTC ETS
 
 ## License
 
